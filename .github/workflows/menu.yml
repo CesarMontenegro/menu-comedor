@@ -1,0 +1,33 @@
+name: Menú del comedor
+# Cada mañana mira si el PDF del comedor ha cambiado. Si cambió, lo lee y guarda menu.json.
+on:
+  schedule:
+    - cron: "15 5 * * *"   # 05:15 UTC, 06:15 o 07:15 en Madrid
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  menu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar el PDF
+        run: curl -sSfL --retry 3 -o menu.pdf "https://menuak.ausolan.com/documentos/AUZOLAGUN/CAS-AUZO-axular.pdf"
+      - name: Leer el menú si el PDF es nuevo
+        run: |
+          nuevo=$(sha256sum menu.pdf | cut -d' ' -f1)
+          viejo=$(cat pdf.sha256 2>/dev/null || true)
+          if [ "$nuevo" != "$viejo" ]; then
+            python3 leer_menu.py menu.pdf menu.json
+            echo "$nuevo" > pdf.sha256
+          fi
+          # GitHub para las tareas de un repositorio sin cambios en 60 días: el día 1 deja constancia.
+          if [ "$(date +%d)" = "01" ]; then date -u +%FT%TZ > comprobado.txt; fi
+          rm menu.pdf
+      - name: Guardar
+        run: |
+          git config user.name "menu-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || (git commit -m "Menú actualizado" && git push)
